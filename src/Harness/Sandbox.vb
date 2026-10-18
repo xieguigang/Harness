@@ -185,6 +185,26 @@ Public Class Sandbox
     Public Property LlmSessionLogging As Boolean = True
 
     ''' <summary>
+    ''' The api key the two web tools - <c>search_web</c> and
+    ''' <c>web_fetch</c> - send to the DeepSeek api. Nothing (the default)
+    ''' makes them read the <c>DEEPSEEK_API_KEY</c> environment variable
+    ''' instead; with neither configured they report a readable error and
+    ''' never a crash.
+    ''' 
+    ''' Set it before <see cref="RegisterTo"/> if a session should talk to
+    ''' the api under a host managed key.
+    ''' </summary>
+    Public Property WebApiKey As String
+
+    ''' <summary>
+    ''' The base url of the DeepSeek api the two web tools talk to. Nothing
+    ''' (the default) makes them read the <c>DEEPSEEK_BASE_URL</c>
+    ''' environment variable and fall back to
+    ''' <c>https://api.deepseek.com</c>.
+    ''' </summary>
+    Public Property WebApiBaseUrl As String
+
+    ''' <summary>
     ''' Optional host hook called at the beginning of every tool call, so that
     ''' each record can say what the host was doing - the task it is working
     ''' on and the llm round the call belongs to.
@@ -233,7 +253,9 @@ Public Class Sandbox
         ("job_start", GetType(Tools.JobStartTool)),
         ("job_kill", GetType(Tools.JobKillTool)),
         ("job_list", GetType(Tools.JobListTool)),
-        ("job_output", GetType(Tools.JobOutputTool))
+        ("job_output", GetType(Tools.JobOutputTool)),
+        ("search_web", GetType(Tools.Web.SearchWebTool)),
+        ("web_fetch", GetType(Tools.Web.WebFetchTool))
     }
 
     ''' <summary>
