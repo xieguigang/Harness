@@ -317,14 +317,33 @@ Public Class OpenAIProvider : Implements ILLMProvider
     ''' 将拼装后的参数 JSON 字符串解析为统一的 Dictionary(Of String, String)
     ''' </summary>
     Private Shared Function ParseArguments(jsonStr As String) As Dictionary(Of String, String)
-        If String.IsNullOrWhiteSpace(jsonStr) Then Return New Dictionary(Of String, String)
+        Dim result As New Dictionary(Of String, String)(StringComparer.Ordinal)
+
+        If String.IsNullOrWhiteSpace(jsonStr) Then Return result
+
+        ' 不能直接反序列化成 Dictionary(Of String, String)：模型给出的参数里数字/布尔很常见
+        ' （{"x": 0.3, "speed": 0.5}），字符串字典会整份反序列化失败、被 Catch 吞掉，
+        ' 于是所有带参数的工具调用都变成"无参数"——表现为工具收到全 0，
+        ' 上层只能拿到默认值（这个 bug 曾让 LLM 完全无法移动机械臂）。
         Try
-            Dim dict = jsonStr.LoadJSON(Of Dictionary(Of String, String))
-            If dict Is Nothing Then Return New Dictionary(Of String, String)
-            Return dict
-        Catch
-            Return New Dictionary(Of String, String)
+            Dim raw = jsonStr.LoadJSON(Of Dictionary(Of String, Object))
+
+            If raw Is Nothing Then Return result
+
+            For Each pair As KeyValuePair(Of String, Object) In raw
+                If pair.Value Is Nothing Then
+                    result(pair.Key) = ""
+                ElseIf TypeOf pair.Value Is String Then
+                    result(pair.Key) = DirectCast(pair.Value, String)
+                Else
+                    result(pair.Key) = Convert.ToString(pair.Value, Globalization.CultureInfo.InvariantCulture)
+                End If
+            Next
+        Catch ex As Exception
+            ' 解析失败就返回空字典，让上层拿到默认值
         End Try
+
+        Return result
     End Function
 
     Private Iterator Function ConvertToOpenAIMessages(messages As List(Of ChatMessage)) As IEnumerable(Of Dictionary(Of String, Object))
