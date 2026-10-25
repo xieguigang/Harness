@@ -341,6 +341,7 @@ Public Class OpenAIProvider : Implements ILLMProvider
             Next
         Catch ex As Exception
             ' 解析失败就返回空字典，让上层拿到默认值
+            Call App.LogException(ex)
         End Try
 
         Return result
