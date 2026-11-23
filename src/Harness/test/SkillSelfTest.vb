@@ -1,8 +1,10 @@
-Imports System.Collections.Generic
+﻿Imports System.Collections.Generic
 Imports System.IO
 Imports System.Linq
 Imports System.Text
+Imports Harness
 Imports Harness.SkillSystem
+Imports Harness.Tools
 
 Namespace HarnessSelfTest
 
@@ -34,6 +36,7 @@ Namespace HarnessSelfTest
             Try
                 BuildFixtures()
                 RunAllFixturesTests()
+                RunCreateSkillTests()
                 RunNatureSkillsTests()
             Catch ex As Exception
                 Fail("unexpected " & ex.GetType().Name & ": " & ex.Message)
@@ -403,6 +406,166 @@ Namespace HarnessSelfTest
                 "goto :loop",
                 ":end"
             }
+        End Function
+
+        ' ====================================================================
+        ' create_skill: the tool that authors a package at runtime
+        ' ====================================================================
+
+        ''' <summary>
+        ''' Verify the write side of the skill system offline: the tool must
+        ''' produce a package that <see cref="SkillManager"/> recognises, and
+        ''' every rejected input must leave the disk untouched.
+        ''' </summary>
+        Private Sub RunCreateSkillTests()
+            Dim workspace As String = Path.Combine(_root, "create-skill")
+            Dim skills As String = Path.Combine(workspace, Sandbox.ArtifactFolder, "skills")
+
+            Directory.CreateDirectory(workspace)
+
+            Dim box As New Sandbox(workspace, SecurityPolicy.FullControls)
+
+            Try
+                Dim tool As New CreateSkillTool(box)
+
+                Check(Path.GetFullPath(tool.SkillsRoot).Equals(Path.GetFullPath(skills), StringComparison.OrdinalIgnoreCase),
+                      "the tool must default to <workspace>\.harness\skills, got " & tool.SkillsRoot)
+
+                ' ---- a plain skill -----------------------------------------
+                Dim created As String = tool.create_skill(
+                    "offline-demo",
+                    "Summarise the csv files of the workspace.",
+                    "1. Find the csv files." & vbLf & "2. Print a markdown table.",
+                    input_spec:="A folder of csv files.",
+                    output_spec:="One markdown table.",
+                    constraints:="Never modify the workspace.",
+                    tags:="csv, reporting",
+                    version:="1.2.3",
+                    author:="selftest",
+                    mode:="create")
+
+                Check(Not IsError(created), "create_skill must succeed, got " & Preview(created))
+                Check(File.Exists(Path.Combine(skills, "offline-demo", "SKILL.md")),
+                      "create_skill must write SKILL.md")
+
+                Dim manager As New SkillManager(skills)
+
+                Check(manager.ScanSkills() = 1, "the written skill must be scanned, got " & manager.GetAllMetadata().Count)
+
+                Dim metadata As SkillMetadata = manager.GetMetadata("offline-demo")
+
+                Check(metadata IsNot Nothing, "the written skill must be recognised by its front matter name")
+
+                If metadata IsNot Nothing Then
+                    Check(metadata.Description.Contains("csv"), "the description must survive the front matter round trip: " & metadata.Description)
+                    Check(metadata.Version = "1.2.3", "the version must survive, got " & metadata.Version)
+                    Check(metadata.Author = "selftest", "the author must survive, got " & metadata.Author)
+                    Check(metadata.Tags.Contains("reporting"), "the tags must be parsed, got " & String.Join(", ", metadata.Tags))
+                End If
+
+                Dim definition As SkillDefinition = manager.LoadFullSkill("offline-demo")
+
+                Check(definition IsNot Nothing AndAlso definition.ExecutionFlow.Contains("Find the csv files"),
+                      "the execution flow section must be parsed")
+                Check(definition IsNot Nothing AndAlso definition.Constraints.Contains("Never modify"),
+                      "the constraints section must be parsed")
+
+                ' ---- a package that ships a reference file ------------------
+                Dim shipped As String = tool.create_skill(
+                    "offline-package",
+                    "Ship a reference file next to the instructions.",
+                    "1. Read references/usage.md before answering.",
+                    files:="[{""path"":""references/usage.md"",""content"":""# Usage""}]")
+
+                Check(Not IsError(shipped), "create_skill must accept a files payload, got " & Preview(shipped))
+                Check(File.Exists(Path.Combine(skills, "offline-package", "references", "usage.md")),
+                      "the shipped file must be written")
+
+                Check(manager.ScanSkills() = 2, "two skills must be scanned now, got " & manager.GetAllMetadata().Count)
+                Check(manager.EnumerateResources("offline-package").
+                          Any(Function(r) r.RelativePath.Replace("\"c, "/"c) = "references/usage.md"),
+                      "the shipped file must be enumerated as a resource")
+
+                ' ---- duplicate create is refused, replace rewrites ----------
+                Dim duplicate As String = tool.create_skill("offline-demo", "duplicate", "1. step")
+
+                Check(IsError(duplicate) AndAlso duplicate.Contains("already exists"),
+                      "a duplicate create must be refused, got " & Preview(duplicate))
+
+                Dim replaced As String = tool.create_skill(
+                    "offline-demo", "Rewritten by the replace mode.", "1. New step.", mode:="replace")
+
+                Check(Not IsError(replaced), "mode=replace must overwrite an existing skill, got " & Preview(replaced))
+
+                Call manager.ScanSkills()
+
+                Dim rewritten As SkillDefinition = manager.LoadFullSkill("offline-demo")
+
+                Check(rewritten IsNot Nothing AndAlso rewritten.Metadata.Description.Contains("Rewritten"),
+                      "the replaced skill must carry the new description")
+                Check(Directory.GetDirectories(skills).Length = 2,
+                      "a successful replace must not leave a backup behind, got " &
+                      String.Join(", ", Directory.GetDirectories(skills)))
+
+                ' ---- rejected inputs must not touch the disk ----------------
+                Dim badName As String = tool.create_skill("Demo Skill", "bad name", "1. step")
+
+                Check(IsError(badName) AndAlso badName.Contains("not a valid skill name"),
+                      "an invalid name must be refused, got " & Preview(badName))
+
+                Dim sharedName As String = tool.create_skill("offline-shared", "shared name", "1. step")
+
+                Check(IsError(sharedName) AndAlso sharedName.Contains("-shared"),
+                      "a '-shared' name must be refused, got " & Preview(sharedName))
+
+                Dim escape As String = tool.create_skill(
+                    "offline-escape", "escape", "1. step",
+                    files:="[{""path"":""../escape.md"",""content"":""x""}]")
+
+                Check(IsError(escape), "a climbing files path must be refused, got " & Preview(escape))
+                Check(Not Directory.Exists(Path.Combine(skills, "offline-escape")),
+                      "a refused files payload must not leave a folder behind")
+
+                Dim badJson As String = tool.create_skill("offline-badjson", "json", "1. step", files:="{""path"":""x.md""}")
+
+                Check(IsError(badJson), "a non array files payload must be refused, got " & Preview(badJson))
+
+                Dim emptyFlow As String = tool.create_skill("offline-noflow", "flow", " ")
+
+                Check(IsError(emptyFlow) AndAlso emptyFlow.Contains("execution_flow"),
+                      "an empty execution flow must be refused, got " & Preview(emptyFlow))
+
+                ' ---- the Readonly policy refuses the write outright ---------
+                Dim readonlyBox As New Sandbox(workspace, SecurityPolicy.[Readonly])
+
+                Try
+                    Dim readonlyTool As New CreateSkillTool(readonlyBox)
+                    Dim denied As String = readonlyTool.create_skill("offline-readonly", "readonly", "1. step")
+
+                    Check(IsError(denied) AndAlso denied.Contains("Readonly"),
+                          "the Readonly policy must refuse create_skill, got " & Preview(denied))
+                    Check(Not Directory.Exists(Path.Combine(skills, "offline-readonly")),
+                          "a denied write must not create the folder")
+                Finally
+                    readonlyBox.CloseToolLog()
+                End Try
+            Finally
+                box.CloseToolLog()
+            End Try
+        End Sub
+
+        Private Function IsError(text As String) As Boolean
+            Return If(text, "").StartsWith("Error", StringComparison.Ordinal)
+        End Function
+
+        Private Function Preview(text As String, Optional limit As Integer = 160) As String
+            Dim oneLine As String = If(text, "").Replace(vbCrLf, " ").Replace(vbLf, " ").Trim()
+
+            If oneLine.Length <= limit Then
+                Return oneLine
+            End If
+
+            Return oneLine.Substring(0, limit) & "…"
         End Function
 
         Private Sub WriteLines(filePath As String, lines As IEnumerable(Of String))

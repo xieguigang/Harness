@@ -55,8 +55,8 @@ Public Class Sandbox
 
     ''' <summary>
     ''' The structured tool call log of this session. Every tool registered
-    ''' through this sandbox - the local ones, the mcp primitives and the two
-    ''' skill tools - runs through a logging wrapper installed by
+    ''' through this sandbox - the local ones, the mcp primitives and the skill
+    ''' tools - runs through a logging wrapper installed by
     ''' <see cref="RegisterTool(Of T)"/>, so the log sees each call with its
     ''' arguments, its result and the time it took.
     ''' 
@@ -254,6 +254,7 @@ Public Class Sandbox
         ("job_kill", GetType(Tools.JobKillTool)),
         ("job_list", GetType(Tools.JobListTool)),
         ("job_output", GetType(Tools.JobOutputTool)),
+        ("create_skill", GetType(Tools.CreateSkillTool)),
         ("search_web", GetType(Tools.Web.SearchWebTool)),
         ("web_fetch", GetType(Tools.Web.WebFetchTool))
     }
