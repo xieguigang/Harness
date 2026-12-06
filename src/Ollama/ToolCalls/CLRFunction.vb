@@ -7,7 +7,7 @@ Imports Microsoft.VisualBasic.Serialization.JSON
 Imports Ollama.JSON.FunctionCall
 Imports any = Microsoft.VisualBasic.Scripting
 
-Module CLRFunction
+Public Module CLRFunction
 
     Public Iterator Function GetTarget(obj As Type, name As String) As IEnumerable(Of MethodInfo)
         Dim list = CType(obj, TypeInfo).DeclaredMethods _

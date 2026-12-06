@@ -285,9 +285,24 @@ Public Class Sandbox
     ''' <see cref="ToolRegistry"/> to become visible to the model.
     ''' </summary>
     ''' <param name="client">The client that should expose the tools.</param>
-    Public Function RegisterTo(client As LLMClient) As Sandbox
+    ''' <param name="enabledToolNames">
+    ''' Optional whitelist of the exported names (see <see cref="ToolNames"/>
+    ''' for the full set) the client should expose. Names outside the list
+    ''' are neither registered nor reachable through the function caller, so
+    ''' a host can turn individual built-in tools off per workspace. Nothing
+    ''' means every tool of the registry is registered, which is the original
+    ''' behaviour.
+    ''' </param>
+    Public Function RegisterTo(client As LLMClient,
+                               Optional enabledToolNames As IEnumerable(Of String) = Nothing) As Sandbox
         If client Is Nothing Then
             Throw New ArgumentNullException(NameOf(client))
+        End If
+
+        Dim allow As HashSet(Of String) = Nothing
+
+        If enabledToolNames IsNot Nothing Then
+            allow = New HashSet(Of String)(enabledToolNames, StringComparer.OrdinalIgnoreCase)
         End If
 
         ' put the chat log of the client next to the tool call log of the
@@ -314,6 +329,10 @@ Public Class Sandbox
             Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
 
         For Each entry In ToolRegistry
+            If allow IsNot Nothing AndAlso Not allow.Contains(entry.Name) Then
+                Continue For
+            End If
+
             Try
                 Call factory.MakeGenericMethod(entry.Tool).Invoke(Me, New Object() {client, entry.Name})
             Catch ex As Reflection.TargetInvocationException
