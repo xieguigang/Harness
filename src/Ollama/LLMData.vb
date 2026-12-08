@@ -12,6 +12,16 @@ Public Class ChatMessage
     ''' <returns></returns>
     Public Property Role As String
     Public Property Content As String
+
+    ''' <summary>
+    ''' 仅用于界面回放：assistant 消息携带的思维链 / reasoning 文本。
+    ''' 落盘时随消息一起序列化，但 provider 构造请求时只读取
+    ''' <see cref="Role"/> / <see cref="Content"/> / <see cref="ToolCalls"/> /
+    ''' <see cref="ToolCallId"/>，因此不会把这部分内容发回模型。
+    ''' </summary>
+    ''' <returns></returns>
+    Public Property Think As String
+
     ''' <summary>
     ''' 仅当 Role=assistant 且触发工具时使用
     ''' </summary>

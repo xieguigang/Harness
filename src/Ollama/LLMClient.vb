@@ -760,7 +760,8 @@ Public Class LLMClient : Implements IDisposable
 
                     Dim llm As New ChatMessage With {
                         .Role = "assistant",
-                        .Content = outBuf.ToString()
+                        .Content = outBuf.ToString(),
+                        .Think = fullThink.ToString().Trim()
                     }
                     Dim err As New ChatMessage With {
                         .Role = "user",
@@ -785,7 +786,8 @@ Public Class LLMClient : Implements IDisposable
 
             Dim finalAssistantMsg As New ChatMessage With {
                 .Role = "assistant",
-                .Content = outBuf.ToString()
+                .Content = outBuf.ToString(),
+                .Think = fullThink.ToString().Trim()
             }
 
             If _preserveMemory Then
