@@ -33,6 +33,9 @@
     <Project Path="Ollama/Ollama.vbproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="ScriptHost/ScriptHost.vbproj" Id="78bc94cc-a68b-4567-b4e7-d50e54c3406b">
+      <BuildType Solution="Rsharp_app_release|*" Project="Release" />
+    </Project>
     <Project Path="WebView2UI/WebView2UI.vbproj" Id="7faa3449-8cf9-48d7-89c1-b6a4bc3e1449">
       <BuildType Solution="Rsharp_app_release|*" Project="Release" />
       <Platform Solution="Debug|x64" Project="x64" />

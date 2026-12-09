@@ -16,6 +16,8 @@ Namespace Logging
         Public Const SourceMcp As String = "mcp"
         ''' <summary>a tool of the skill system (execute_skill_script, read_skill_file).</summary>
         Public Const SourceSkill As String = "skill"
+        ''' <summary>a tool implemented by a user JavaScript file of the workbench (ScriptHost).</summary>
+        Public Const SourceScript As String = "script"
 
         ''' <summary>the call ran and its result looks like a normal answer.</summary>
         Public Const StatusOk As String = "ok"
