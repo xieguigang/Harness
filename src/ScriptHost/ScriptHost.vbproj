@@ -9,6 +9,7 @@
     <OptionInfer>On</OptionInfer>
     <LangVersion>latest</LangVersion>
     <Description>把带 JSDoc 的 JavaScript 函数注册为 LLM agent 工具，并负责解析、语法检查与执行。</Description>
+    <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
 
   <ItemGroup>
