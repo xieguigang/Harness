@@ -77,6 +77,7 @@ Public Module ScriptToolParser
             Call result.Tools.Add(New ScriptedTool With {
                 .Name = functionName,
                 .Description = If(doc.Description.Length > 0, doc.Description, functionName),
+                .Language = ScriptLanguages.JavaScript,
                 .FilePath = filePath,
                 .Parameters = doc.Parameters
             })

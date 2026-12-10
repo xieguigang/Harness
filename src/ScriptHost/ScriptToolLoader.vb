@@ -1,7 +1,6 @@
 ﻿Imports System.Collections.Generic
 Imports System.IO
 Imports System.Text
-Imports Microsoft.VisualBasic.ApplicationServices.VM.JavaScript
 
 ''' <summary>
 ''' 脚本工具的目录约定、批量载入与语法检查。
@@ -24,8 +23,9 @@ Public Module ScriptToolLoader
     End Function
 
     ''' <summary>
-    ''' 载入目录下所有 <c>.js</c>。解析失败的文件记入 <see cref="ScriptToolParseResult.Errors"/>，
-    ''' 不会阻断其它脚本；同名工具保留第一个，后来的记一条错误。
+    ''' 载入目录下的 <c>.js</c> 与 <c>.lua</c>。解析失败的文件记入
+    ''' <see cref="ScriptToolParseResult.Errors"/>，不会阻断其它脚本；
+    ''' 同名工具保留第一个，后来的记一条错误。
     ''' </summary>
     Public Function LoadFolder(folder As String) As ScriptToolParseResult
         Dim result As New ScriptToolParseResult()
@@ -36,7 +36,8 @@ Public Module ScriptToolLoader
 
         Dim names As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 
-        For Each file As String In System.IO.Directory.EnumerateFiles(folder, "*.js").
+        For Each file As String In System.IO.Directory.EnumerateFiles(folder).
+                                           Where(Function(path As String) ScriptLanguages.IsSupported(path)).
                                            OrderBy(Function(path As String) path, StringComparer.OrdinalIgnoreCase)
 
             Dim text As String
@@ -48,8 +49,10 @@ Public Module ScriptToolLoader
                 Continue For
             End Try
 
+            Dim language As IScriptLanguage = ScriptLanguages.ForFile(file)
+
             ' 语法坏掉的脚本连工具都不注册，只留一条错误给界面提示
-            Dim syntax As String = CheckSyntax(text)
+            Dim syntax As String = language.CheckSyntax(text, file)
 
             If syntax IsNot Nothing Then
                 Call result.Errors.Add($"{System.IO.Path.GetFileName(file)}: 语法错误：{syntax}")
@@ -59,7 +62,7 @@ Public Module ScriptToolLoader
             Dim parsed As ScriptToolParseResult
 
             Try
-                parsed = ScriptToolParser.Parse(text, file)
+                parsed = language.Parse(text, file)
             Catch ex As Exception
                 Call result.Errors.Add($"{System.IO.Path.GetFileName(file)}: {ex.Message}")
                 Continue For
@@ -80,20 +83,17 @@ Public Module ScriptToolLoader
         Return result
     End Function
 
-    ''' <summary>解析单个脚本源码（保存前的自检用）。</summary>
+    ''' <summary>解析单个脚本源码（保存前的自检用）；按扩展名分派语言。</summary>
     Public Function Parse(source As String, filePath As String) As ScriptToolParseResult
-        Return ScriptToolParser.Parse(source, filePath)
+        Return ScriptLanguages.ForFile(filePath).Parse(source, filePath)
     End Function
 
-    ''' <summary>只检查语法；返回 Nothing 表示可以通过，否则是解释器给出的错误信息。</summary>
-    Public Function CheckSyntax(source As String) As String
-        Try
-            Call Parser.Parse(If(source, ""))
-
-            Return Nothing
-        Catch ex As Exception
-            Return ex.Message
-        End Try
+    ''' <summary>
+    ''' 只检查语法；返回 Nothing 表示可以通过，否则是解释器给出的错误信息。
+    ''' <paramref name="filePath"/> 只用来判断语言，省略时按 JavaScript 处理。
+    ''' </summary>
+    Public Function CheckSyntax(source As String, Optional filePath As String = "draft.js") As String
+        Return ScriptLanguages.ForFile(filePath).CheckSyntax(source, filePath)
     End Function
 
 End Module

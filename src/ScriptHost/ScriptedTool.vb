@@ -32,7 +32,10 @@ Public Class ScriptedTool
     Public Property Name As String
     Public Property Description As String
 
-    ''' <summary>定义这个函数的 .js 文件绝对路径。</summary>
+    ''' <summary>实现这个工具的脚本语言：<c>javascript</c> / <c>lua</c>。</summary>
+    Public Property Language As String = ScriptLanguages.JavaScript
+
+    ''' <summary>定义这个函数的脚本文件绝对路径。</summary>
     Public Property FilePath As String
 
     Public Property Parameters As New List(Of ScriptedToolParameter)()
