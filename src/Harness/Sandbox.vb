@@ -21,11 +21,14 @@ Imports Ollama.JSON.FunctionCall
 ''' 
 ''' Path handling: a user supplied path is resolved against the workspace
 ''' root, then the active <see cref="SecurityPolicy"/> decides whether the
-''' resolved target may be touched. A target inside the workspace is
-''' available under every policy for read operations; a target that escapes
-''' the workspace is denied by <c>Readonly</c>, allowed by
-''' <c>FullControls</c>, and requires an explicit user confirmation through
-''' the <see cref="RequestPermission"/> event under <c>AskPermission</c>.
+''' resolved target may be touched. Paths under a trusted root (see
+''' <see cref="AddTrustedRoot"/>, e.g. the global skill package folder) count
+''' as inside the workspace. A target inside is always readable; writing and
+''' executing inside is allowed by <c>FullControls</c> and above and asks the
+''' user under <c>AskPermission</c>. A target that escapes the workspace is
+''' denied by <c>Readonly</c>, asks the user by default and under
+''' <c>FullControls</c>, is readable without asking under
+''' <c>FullControlsReadOutside</c>, and is fully allowed by <c>FullSystem</c>.
 ''' </summary>
 Public Class Sandbox
 
@@ -37,6 +40,14 @@ Public Class Sandbox
 
     ReadOnly wsRoot As String
     ReadOnly wsSecurity As SecurityPolicy
+
+    ''' <summary>
+    ''' Directories treated exactly like the workspace by the policy check.
+    ''' The workbench registers its global skill package folder here so that
+    ''' running a trusted skill script or creating a skill never asks the user
+    ''' for workspace-escape permission.
+    ''' </summary>
+    ReadOnly wsTrustedRoots As New List(Of String)()
 
     ''' <summary>
     ''' The background job registry of this session. It is created on first
@@ -537,15 +548,102 @@ Public Class Sandbox
     ''' <param name="operation">The operation the calling tool wants to perform.</param>
     ''' <param name="target">The resolved absolute path the operation targets.</param>
     ''' <param name="insideWorkspace">True when <paramref name="target"/> is the workspace root itself or a descendant of it.</param>
+    ''' <summary>
+    ''' Mark a directory as trusted: paths under it are treated like paths
+    ''' inside the workspace when <see cref="Authorize"/> picks a branch.
+    ''' </summary>
+    Public Sub AddTrustedRoot(path As String)
+        If String.IsNullOrWhiteSpace(path) Then
+            Return
+        End If
+
+        Dim sep As Char() = {IO.Path.DirectorySeparatorChar, IO.Path.AltDirectorySeparatorChar}
+
+        Try
+            Dim full As String = IO.Path.GetFullPath(path)
+            Dim trimmed As String = full.TrimEnd(sep)
+
+            ' keep the trailing separator of a drive root such as "C:\"
+            Dim root As String = If(trimmed.Length > 2, trimmed, full)
+
+            SyncLock wsTrustedRoots
+                If Not wsTrustedRoots.Any(Function(item) item.Equals(root, StringComparison.OrdinalIgnoreCase)) Then
+                    Call wsTrustedRoots.Add(root)
+                End If
+            End SyncLock
+        Catch
+        End Try
+    End Sub
+
+    ''' <summary>True when <paramref name="fullPath"/> is a trusted root or a descendant of one.</summary>
+    Public Function IsInsideTrustedRoot(fullPath As String) As Boolean
+        If String.IsNullOrEmpty(fullPath) Then
+            Return False
+        End If
+
+        SyncLock wsTrustedRoots
+            For Each root As String In wsTrustedRoots
+                If fullPath.Equals(root, StringComparison.OrdinalIgnoreCase) Then
+                    Return True
+                End If
+
+                If fullPath.StartsWith(root & IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) Then
+                    Return True
+                End If
+            Next
+        End SyncLock
+
+        Return False
+    End Function
+
+    ''' <summary>
+    ''' The smallest full-control level that would let this request run without
+    ''' asking again: workspace-only for inside targets, external read for an
+    ''' outside read, and the whole system for an outside write or execution.
+    ''' </summary>
+    Private Shared Function SuggestPolicy(operation As SandboxOperation, inside As Boolean) As String
+        If inside Then
+            Return SecurityPolicy.FullControls.ToString()
+        End If
+
+        If operation = SandboxOperation.Read Then
+            Return SecurityPolicy.FullControlsReadOutside.ToString()
+        End If
+
+        Return SecurityPolicy.FullSystem.ToString()
+    End Function
+
     Public Function Authorize(operation As SandboxOperation, target As String, insideWorkspace As Boolean) As String
+        Dim inside As Boolean = insideWorkspace OrElse IsInsideTrustedRoot(target)
+
         Select Case wsSecurity
-            Case SecurityPolicy.FullControls
+            Case SecurityPolicy.FullSystem
                 Return Nothing
 
+            Case SecurityPolicy.FullControlsReadOutside
+                If inside Then
+                    Return Nothing
+                End If
+
+                If operation = SandboxOperation.Read Then
+                    Call wsLog.LogPermission(operation.ToString(), target, Nothing, Nothing, True,
+                                             "the 'FullControlsReadOutside' policy allows reading outside the workspace", False)
+                    Return Nothing
+                End If
+
+                Return AskPermission(operation, target, inside)
+
+            Case SecurityPolicy.FullControls
+                If inside Then
+                    Return Nothing
+                End If
+
+                Return AskPermission(operation, target, inside)
+
             Case SecurityPolicy.[Readonly]
-                If Not insideWorkspace Then
+                If Not inside Then
                     Call wsLog.LogPermission(operation.ToString(), target, Nothing, Nothing, False,
-                                             "the 'Readonly' policy does not permit escaping the workspace", insideWorkspace)
+                                             "the 'Readonly' policy does not permit escaping the workspace", inside)
                     Return $"Error: '{target}' is outside the sandbox workspace '{wsRoot}', and the 'Readonly' security policy does not permit escaping it."
                 End If
 
@@ -554,16 +652,16 @@ Public Class Sandbox
                 End If
 
                 Call wsLog.LogPermission(operation.ToString(), target, Nothing, Nothing, False,
-                                         "the 'Readonly' policy only permits reading", insideWorkspace)
+                                         "the 'Readonly' policy only permits reading", inside)
                 Return $"Error: security policy 'Readonly' only permits reading, but '{operation}' was requested on '{target}'."
 
             Case Else
                 ' SecurityPolicy.AskPermission
-                If insideWorkspace AndAlso operation = SandboxOperation.Read Then
+                If inside AndAlso operation = SandboxOperation.Read Then
                     Return Nothing
                 End If
 
-                Return AskPermission(operation, target)
+                Return AskPermission(operation, target, inside)
         End Select
     End Function
 
@@ -571,20 +669,22 @@ Public Class Sandbox
     ''' Raise <see cref="RequestPermission"/> and let the host decide
     ''' whether the pending operation may proceed.
     ''' </summary>
-    Private Function AskPermission(operation As SandboxOperation, target As String) As String
+    Private Function AskPermission(operation As SandboxOperation, target As String, inside As Boolean) As String
         Dim e As New PermissionEventArg With {
             .Operation = operation,
-            .Target = target
+            .Target = target,
+            .SuggestedPolicy = SuggestPolicy(operation, inside)
         }
 
         RaiseEvent RequestPermission(Me, e)
 
         Dim granted As Boolean = e.PermissionGranted
+        Dim policyName As String = wsSecurity.ToString()
 
         Call wsLog.LogPermission(operation.ToString(), target, Nothing, Nothing, granted,
-                                 If(granted, "the host granted the request under the 'AskPermission' policy",
-                                    "the host denied the request under the 'AskPermission' policy"),
-                                 IsInsideWorkspace(target))
+                                 If(granted, $"the host granted the request under the '{policyName}' policy",
+                                    $"the host denied the request under the '{policyName}' policy"),
+                                 inside)
 
         If granted Then
             Return Nothing
@@ -649,7 +749,7 @@ Public Class Sandbox
         End If
 
         Dim mode As String = permission.Trim().ToLowerInvariant()
-        Dim inside As Boolean = IsInsideWorkspace(target)
+        Dim inside As Boolean = IsInsideWorkspace(target) OrElse IsInsideTrustedRoot(target)
 
         Select Case mode
             Case PermissionWorkspaceWrite
@@ -676,7 +776,8 @@ Public Class Sandbox
             .Operation = operation,
             .Target = target,
             .RequestedPermission = mode,
-            .Justification = justification
+            .Justification = justification,
+            .SuggestedPolicy = SuggestPolicy(operation, inside)
         }
 
         RaiseEvent RequestPermission(Me, e)

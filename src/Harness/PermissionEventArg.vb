@@ -26,6 +26,15 @@ Public Class PermissionEventArg : Inherits EventArgs
     Public Property Justification As String
 
     ''' <summary>
+    ''' The smallest full-control level that would cover this request, so the
+    ''' host can preselect it in the "switch to full control" chooser:
+    ''' <c>FullControls</c> for a target inside the workspace,
+    ''' <c>FullControlsReadOutside</c> for an outside read, and <c>FullSystem</c>
+    ''' for an outside write or execution. Nothing when the host does not need it.
+    ''' </summary>
+    Public Property SuggestedPolicy As String
+
+    ''' <summary>
     ''' Set to True by the event handler to let the operation proceed.
     ''' </summary>
     Public Property PermissionGranted As Boolean = False

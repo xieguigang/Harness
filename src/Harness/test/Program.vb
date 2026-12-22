@@ -43,6 +43,8 @@ Namespace HarnessSelfTest
                         Return ToolLogSelfTest.RunAll()
                     Case "--webtools"
                         Return WebToolsSelfTest.RunAll()
+                    Case "--sandbox"
+                        Return SandboxPolicySelfTest.RunAll()
                     Case "--help", "-h"
                         PrintUsage()
                         Return 0
@@ -54,11 +56,12 @@ Namespace HarnessSelfTest
             Dim askExit As Integer = AskUserQuestionSelfTest.RunAll()
             Dim logExit As Integer = ToolLogSelfTest.RunAll()
             Dim webExit As Integer = WebToolsSelfTest.RunAll()
+            Dim sandboxExit As Integer = SandboxPolicySelfTest.RunAll()
 
             Console.WriteLine()
-            Console.WriteLine($"HarnessSelfTest finished: mcp={(If(mcpExit = 0, "ok", "failed"))}, skills={(If(skillExit = 0, "ok", "failed"))}, ask={(If(askExit = 0, "ok", "failed"))}, toollog={(If(logExit = 0, "ok", "failed"))}, webtools={(If(webExit = 0, "ok", "failed"))}")
+            Console.WriteLine($"HarnessSelfTest finished: mcp={(If(mcpExit = 0, "ok", "failed"))}, skills={(If(skillExit = 0, "ok", "failed"))}, ask={(If(askExit = 0, "ok", "failed"))}, toollog={(If(logExit = 0, "ok", "failed"))}, webtools={(If(webExit = 0, "ok", "failed"))}, sandbox={(If(sandboxExit = 0, "ok", "failed"))}")
 
-            Return If(mcpExit = 0 AndAlso skillExit = 0 AndAlso askExit = 0 AndAlso logExit = 0 AndAlso webExit = 0, 0, 1)
+            Return If(mcpExit = 0 AndAlso skillExit = 0 AndAlso askExit = 0 AndAlso logExit = 0 AndAlso webExit = 0 AndAlso sandboxExit = 0, 0, 1)
         End Function
 
         Private Sub PrintUsage()
@@ -71,6 +74,7 @@ Namespace HarnessSelfTest
             Console.WriteLine("  HarnessSelfTest --webtools         run only the web tools self test (search_web, web_fetch)")
             Console.WriteLine("set HARNESS_KEEP_WEBTOOLS=1 together with --webtools to keep the workspaces")
             Console.WriteLine("the test wrote, so they can be reviewed by hand")
+            Console.WriteLine("  HarnessSelfTest --sandbox          run only the sandbox security policy matrix self test")
             Console.WriteLine("  HarnessSelfTest --polish           run the real nature-polishing skill end to end test")
             Console.WriteLine("  HarnessSelfTest --stub-mcp-server  act as the stub mcp server on stdio")
             Console.WriteLine()
